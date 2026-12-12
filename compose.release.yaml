@@ -1,0 +1,71 @@
+name: smart-crm-release
+x-mail: &mail
+  SMTP_HOST: ${SMTP_HOST:-}
+  SMTP_PORT: ${SMTP_PORT:-465}
+  SMTP_USERNAME: ${SMTP_USERNAME:-}
+  SMTP_PASSWORD: ${SMTP_PASSWORD:-}
+  SMTP_FROM: ${SMTP_FROM:-}
+  APP_ACCOUNT_SECRET: ${APP_ACCOUNT_SECRET:-}
+  TELEGRAM_BOTS_JSON: ${TELEGRAM_BOTS_JSON:-}
+  REQUIRE_EMAIL_VERIFICATION: ${REQUIRE_EMAIL_VERIFICATION:-0}
+x-runtime: &runtime
+  <<: *mail
+  DATABASE_URL: postgresql://crm_app:${CRM_APP_PASSWORD:?generate .env}@db:5432/smart_crm
+  APP_ORIGIN: ${APP_ORIGIN:-http://127.0.0.1:8000}
+  APP_INSECURE_LOCAL: ${APP_INSECURE_LOCAL:-1}
+  OPENAI_API_KEY: ${OPENAI_API_KEY:-}
+  OPENAI_MODEL: ${OPENAI_MODEL:-}
+  MAX_UPLOAD_BYTES: ${MAX_UPLOAD_BYTES:-8388608}
+services:
+  db:
+    image: postgres:18
+    environment:
+      POSTGRES_USER: crm_owner
+      POSTGRES_PASSWORD: ${CRM_OWNER_PASSWORD:?generate .env}
+    volumes:
+      - database:/var/lib/postgresql
+    healthcheck:
+      test: ["CMD","pg_isready","-h","127.0.0.1","-U","crm_owner","-d","postgres"]
+      interval: 3s
+      timeout: 3s
+      retries: 20
+  migrate:
+    image: ${CRM_IMAGE:-ghcr.io/sohrab108/smart-crm-team:team}
+    command: ["/bin/sh","-ec","python scripts/bootstrap-db.py && python -m crm.migrate"]
+    environment:
+      POSTGRES_ADMIN_URL: postgresql://crm_owner:${CRM_OWNER_PASSWORD}@db:5432/postgres
+      MIGRATION_DATABASE_URL: postgresql://crm_owner:${CRM_OWNER_PASSWORD}@db:5432/smart_crm
+      DATABASE_URL: postgresql://crm_app:${CRM_APP_PASSWORD}@db:5432/smart_crm
+      CRM_APP_PASSWORD: ${CRM_APP_PASSWORD}
+    depends_on:
+      db:
+        condition: service_healthy
+  app:
+    image: ${CRM_IMAGE:-ghcr.io/sohrab108/smart-crm-team:team}
+    environment: *runtime
+    ports:
+      - "127.0.0.1:${CRM_HTTP_PORT:-8000}:8000"
+    depends_on:
+      migrate:
+        condition: service_completed_successfully
+    healthcheck:
+      test: ["CMD","python","-c","import urllib.request; urllib.request.urlopen('http://127.0.0.1:8000/health',timeout=3).close()"]
+      interval: 10s
+      timeout: 5s
+      retries: 4
+    restart: unless-stopped
+  worker:
+    image: ${CRM_IMAGE:-ghcr.io/sohrab108/smart-crm-team:team}
+    command: ["python","-m","crm.worker"]
+    environment:
+      <<: *mail
+      DATABASE_URL: postgresql://crm_app:${CRM_APP_PASSWORD}@db:5432/smart_crm
+      APP_ORIGIN: ${APP_ORIGIN:-http://127.0.0.1:8000}
+      APP_INSECURE_LOCAL: ${APP_INSECURE_LOCAL:-1}
+    depends_on:
+      migrate:
+        condition: service_completed_successfully
+    restart: unless-stopped
+    mem_limit: 512m
+volumes:
+  database:
