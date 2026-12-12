@@ -30,7 +30,7 @@ services:
       timeout: 3s
       retries: 20
   migrate:
-    image: ${CRM_IMAGE:-ghcr.io/sohrab108/smart-crm:team}
+    image: ${CRM_IMAGE:-ghcr.io/sohrab108/smart-crm-team:team}
     command: ["/bin/sh","-ec","python scripts/bootstrap-db.py && python -m crm.migrate"]
     environment:
       POSTGRES_ADMIN_URL: postgresql://crm_owner:${CRM_OWNER_PASSWORD}@db:5432/postgres
@@ -41,7 +41,7 @@ services:
       db:
         condition: service_healthy
   app:
-    image: ${CRM_IMAGE:-ghcr.io/sohrab108/smart-crm:team}
+    image: ${CRM_IMAGE:-ghcr.io/sohrab108/smart-crm-team:team}
     environment: *runtime
     ports:
       - "127.0.0.1:${CRM_HTTP_PORT:-8000}:8000"
@@ -55,7 +55,7 @@ services:
       retries: 4
     restart: unless-stopped
   worker:
-    image: ${CRM_IMAGE:-ghcr.io/sohrab108/smart-crm:team}
+    image: ${CRM_IMAGE:-ghcr.io/sohrab108/smart-crm-team:team}
     command: ["python","-m","crm.worker"]
     environment:
       <<: *mail

@@ -24,12 +24,12 @@ jobs:
   publish:
     runs-on: ubuntu-latest
     env:
-      CRM_IMAGE: ghcr.io/sohrab108/smart-crm:team
+      CRM_IMAGE: ghcr.io/sohrab108/smart-crm-team:team
     steps:
       - uses: actions/checkout@v6
       - name: Confirm the package is not anonymously readable
         run: |
-          status=$(curl --silent --show-error --output /dev/null --write-out '%{http_code}' 'https://ghcr.io/token?service=ghcr.io&scope=repository:sohrab108/smart-crm:pull')
+          status=$(curl --silent --show-error --output /dev/null --write-out '%{http_code}' 'https://ghcr.io/token?service=ghcr.io&scope=repository:sohrab108/smart-crm-team:pull')
           case "$status" in
             401|403|404) ;;
             *) echo "Unexpected anonymous registry response: $status"; exit 1 ;;
