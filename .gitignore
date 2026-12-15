@@ -1,0 +1,10 @@
+.env
+.venv/
+.local/
+__pycache__/
+.pytest_cache/
+*.pyc
+.coverage
+playwright-report/
+test-results/
+node_modules/

@@ -1,0 +1,40 @@
+name: CRM verification
+on:
+  push:
+  pull_request:
+permissions:
+  contents: read
+jobs:
+  integration:
+    runs-on: ubuntu-latest
+    services:
+      postgres:
+        image: postgres:18
+        env:
+          POSTGRES_PASSWORD: ephemeral-ci-owner
+        ports:
+          - 5432:5432
+        options: >-
+          --health-cmd "pg_isready -h 127.0.0.1 -U postgres"
+          --health-interval 3s --health-timeout 4s --health-retries 20
+    env:
+      POSTGRES_ADMIN_URL: postgresql://postgres:ephemeral-ci-owner@127.0.0.1:5432/postgres
+      MIGRATION_DATABASE_URL: postgresql://postgres:ephemeral-ci-owner@127.0.0.1:5432/smart_crm
+      DATABASE_URL: postgresql://crm_app:ephemeral-ci-app@127.0.0.1:5432/smart_crm
+      CRM_APP_PASSWORD: ephemeral-ci-app
+    steps:
+      - uses: actions/checkout@v6
+      - uses: actions/setup-python@v6
+        with:
+          python-version: "3.12"
+          cache: pip
+      - uses: actions/setup-node@v6
+        with:
+          node-version: "24"
+      - run: python -m pip install -r requirements-test.txt -r requirements-browser.txt
+      - run: python scripts/bootstrap-db.py && python -m crm.migrate
+      - run: python -m compileall -q crm
+      - run: for file in crm/static/*.js; do node --check "$file"; done
+      - run: python -m playwright install --with-deps chromium
+      - run: CRM_BROWSER=chromium python -m pytest -q
+      - run: python -m pip install pip-audit && python -m pip_audit -r requirements.txt
