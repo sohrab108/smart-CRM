@@ -8,10 +8,11 @@ from .account import process_email
 from .config import Settings
 from .db import check_runtime, scope, transaction
 from .files import InvalidFile, chunk_document
-from .telegram import send_one
+from .telegram import configured_bot, poll_updates, send_one
 from .workflows import execute_one
 
 LOG = logging.getLogger("crm.worker")
+TELEGRAM_OFFSETS = {}
 
 
 def process_one(config, workspace):
@@ -77,8 +78,15 @@ def run_once(config):
     for workspace in workspaces:
         worked = process_one(config, workspace["id"]) or worked
         worked = execute_one(config, workspace["id"]) or worked
-        if workspace["id"] in config.telegram:
-            worked = send_one(config, workspace["id"]) or worked
+        workspace_id = workspace["id"]
+        bot = configured_bot(config,workspace_id)
+        if bot:
+            offset_key = (workspace_id,bot.id)
+            offset = TELEGRAM_OFFSETS.get(offset_key,0)
+            next_offset = poll_updates(config,workspace_id,offset,bot=bot)
+            TELEGRAM_OFFSETS[offset_key] = next_offset
+            worked = next_offset != offset or worked
+            worked = send_one(config,workspace_id) or worked
     return worked
 
 

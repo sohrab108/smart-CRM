@@ -1,5 +1,5 @@
-import {$, api, button, card, check, date, el, form, input, language, modal, note, num,
-  select, setLanguage, table, t, toggleTheme, value} from "./ui.js";
+import {$, api, button, card, check, date, el, form, input, modal, note, num,
+  select, table, t, toggleTheme, value} from "./ui.js";
 import {catalogView, knowledgeView, recordsView} from "./data-views.js";
 import {inboxView, publicView} from "./chat.js";
 import {consumeInvitation, invitationView, teamView, workflowView} from "./admin.js";
@@ -34,10 +34,8 @@ function replace(content) {
   root.setAttribute("aria-busy","false");
 }
 
-function appearance(refresh) {
-  return el("div",{class:"controls"},
-    button(language === "en" ? "فارسی" : "English", () => {setLanguage(language === "en" ? "fa" : "en"); refresh();}),
-    button("Toggle theme",toggleTheme));
+function appearance() {
+  return el("div",{class:"controls"},button("Toggle theme",toggleTheme));
 }
 
 function credentials(registering=false) {
@@ -52,7 +50,7 @@ function credentials(registering=false) {
   replace(el("main",{class:"entry"},brand(),el("div",{class:"entry-split"},
     el("section",{class:"card welcome"},el("h1",{},t("Run your store from one workspace")),
       el("p",{},t("Manage conversations, customer relationships, products, and store knowledge in Smart CRM."))),
-    card(el("div",{class:"action-row"},el("h2",{},t(title)),appearance(() => credentials(registering))),
+    card(el("div",{class:"action-row"},el("h2",{},t(title)),appearance()),
       form(fields,title,async data => {
         const result = await api(registering ? "/api/register" : "/api/login", {method:"POST",data:Object.fromEntries(data)});
         if (result.verification_required) {
@@ -70,10 +68,9 @@ function credentials(registering=false) {
 function createWorkspace(onboarding=false) {
   let dialog;
   const body = form([
-    input("name","Workspace name","",{required:true,maxlength:100}),
-    select("locale","Language",[["en","English"],["fa","فارسی"]],language)
+    input("name","Workspace name","",{required:true,maxlength:100})
   ],"Create workspace",async data => {
-    const store = await api("/api/stores",{method:"POST",data:Object.fromEntries(data)});
+    const store = await api("/api/stores",{method:"POST",data:{name:value(data,"name"),locale:"fa"}});
     localStorage.setItem("crm.workspace",store.tenant_id);
     section = "overview";
     dialog?.close();
@@ -81,7 +78,7 @@ function createWorkspace(onboarding=false) {
   });
   if (onboarding) {
     replace(el("main",{class:"entry"},brand(),card(el("h1",{},t("No workspaces yet")),body,
-      el("div",{class:"toolbar"},appearance(() => createWorkspace(true)),button("Sign out",logout)))));
+      el("div",{class:"toolbar"},appearance(),button("Sign out",logout)))));
   } else dialog = modal("Create workspace",body);
 }
 
@@ -116,7 +113,7 @@ function shell() {
   });
   const side = el("aside",{class:"sidebar"},brand(),chooser,navigation);
   const top = el("header",{class:"topbar"},el("strong",{},active.name),
-    el("div",{class:"controls"},appearance(shell),button("Create workspace",() => createWorkspace()),button("Sign out",logout)));
+    el("div",{class:"controls"},appearance(),button("Create workspace",() => createWorkspace()),button("Sign out",logout)));
   const content = el("main",{id:"content",class:"content"});
   replace(el("div",{class:"shell"},side,el("div",{class:"workspace"},top,
     el("p",{id:"shell-error",class:"status error",role:"alert",hidden:true}),content)));
@@ -141,7 +138,6 @@ async function settingsView(ctx) {
   const chatUrl = new URL("/chat/" + active.tenant_id,location.origin);
   const fields = [
     input("name","Workspace name",store.name,{required:true,maxlength:100,disabled:!admin}),
-    select("locale","Language",[["en","English"],["fa","فارسی"]],store.locale,{disabled:!admin}),
     check("chat_enabled","Enable website chat",store.chat_enabled,{disabled:!admin}),
     check("ai_enabled","Enable AI drafts",store.ai_enabled,{disabled:!admin || !store.ai_configured})
   ];
@@ -150,7 +146,7 @@ async function settingsView(ctx) {
     store.chat_enabled ? el("a",{href:chatUrl.pathname,target:"_blank",rel:"noopener"},chatUrl.href) : note("Off"));
   ctx.body.append(el("div",{class:"split"},card(
     admin ? form(fields,"Save",async data => {
-      const updated = await ctx.api("",{method:"PUT",data:{name:value(data,"name"),locale:value(data,"locale"),
+      const updated = await ctx.api("",{method:"PUT",data:{name:value(data,"name"),locale:"fa",
         chat_enabled:data.has("chat_enabled"),ai_enabled:data.has("ai_enabled")}});
       Object.assign(active,updated);
       shell();

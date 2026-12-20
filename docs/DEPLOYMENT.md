@@ -40,7 +40,7 @@ $env:APP_ORIGIN = 'http://127.0.0.1:18080'
 ## Docker Compose
 
 1. Start the Linux Docker engine and install Docker Compose.
-2. Copy .env.example to .env. Generate independent random hex values for CRM_OWNER_PASSWORD and CRM_APP_PASSWORD and put them in .env. Use `python -c "import secrets; print(secrets.token_hex(32))"` in your own terminal if needed. Restrict access to the resulting file.
+2. Copy .env.example to .env. Generate independent random hex values for CRM_OWNER_PASSWORD, CRM_APP_PASSWORD and TELEGRAM_TOKEN_KEY and put them in .env. Use `python -c "import secrets; print(secrets.token_hex(32))"` in your own terminal if needed. Restrict access to the resulting file.
 3. Run `docker compose config --quiet`, then `docker compose up --build -d`.
 4. Run `docker compose ps`, `docker compose logs migrate`, and `docker compose logs --tail=100 app worker`. Open `http://127.0.0.1:8000/health` and look for status ok.
 5. Run future SQL migrations with `docker compose run --rm migrate` before restarting updated API and worker images. Never pass a migration or database-owner URL to the API or worker.
@@ -66,7 +66,7 @@ docker compose up --build -d
 - Core runtime requires DATABASE_URL and the correct APP_ORIGIN. APP_INSECURE_LOCAL=1 is the documented loopback development mode. MAX_UPLOAD_BYTES defaults to 8388608.
 - Compose requires CRM_OWNER_PASSWORD and CRM_APP_PASSWORD. Native provisioning generates both. The migration and bootstrap jobs use MIGRATION_DATABASE_URL and POSTGRES_ADMIN_URL.
 - Hosted account email requires SMTP_HOST, SMTP_PORT, SMTP_USERNAME, SMTP_PASSWORD, SMTP_FROM, APP_ACCOUNT_SECRET and REQUIRE_EMAIL_VERIFICATION=1.
-- Optional AI and Telegram use OPENAI_API_KEY, OPENAI_MODEL and TELEGRAM_BOTS_JSON. See INTEGRATIONS.md.
+- Optional AI uses `AI_PROVIDER=openai|gemini` and the selected provider's `OPENAI_API_KEY`/`OPENAI_MODEL` or `GEMINI_API_KEY`/`GEMINI_MODEL`. `GEMINI_HTTPS_PROXY` is optional. Telegram panel connections use encrypted tenant-scoped credentials and a shared `TELEGRAM_TOKEN_KEY` on API and worker; legacy `TELEGRAM_BOTS_JSON` remains supported. See INTEGRATIONS.md.
 
 ## Backup and restore
 

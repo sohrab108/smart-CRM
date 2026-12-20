@@ -1,4 +1,4 @@
-import {api,button,card,check,date,el,form,input,note,select,setLanguage,t,textArea,value} from "./ui.js";
+import {api,button,card,check,date,el,form,input,note,select,t,textArea,value} from "./ui.js";
 
 const channelName = channel => channel === 'telegram' ? 'Telegram' : t('Website chat');
 const roles = {customer:"Customer",agent:"Agent",note:"Internal note"};
@@ -200,7 +200,7 @@ export async function publicView(workspace,replace,brand,appearance) {
   function show() {
     clearInterval(timer);
     const body = el("section",{class:"card stack"});
-    replace(el("main",{class:"chat-page stack"},el("header",{class:"action-row"},brand(),appearance(show)),
+    replace(el("main",{class:"chat-page stack"},el("header",{class:"action-row"},brand(),appearance()),
       el("h1",{},merchant.name),body));
     if (!stored.id) {
       body.append(el("h2",{},t("Contact store support")),form([
@@ -237,10 +237,6 @@ export async function publicView(workspace,replace,brand,appearance) {
   }
   try {
     merchant = await api(base + "/info");
-    if (!sessionStorage.getItem("crm.chatLanguage." + workspace)) {
-      setLanguage(merchant.locale);
-      sessionStorage.setItem("crm.chatLanguage." + workspace,"1");
-    }
     show();
   } catch(error) {
     replace(el("main",{class:"chat-page"},brand(),card(errorMessage(error))));
