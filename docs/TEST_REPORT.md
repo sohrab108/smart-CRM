@@ -2,6 +2,8 @@
 
 ## Passed
 
+- Release commit `336ebe9`: all 20 local tests passed, team launcher secret generation/preservation and release Compose parsing passed; GitHub Actions image build, no-build smoke test and private GHCR push succeeded. Initial hosted CI stopped before tests because the runner moved to unsupported Ubuntu 26.04; pinning it to 24.04 restores the supported Playwright environment.
+
 - Per-workspace Telegram panel setup: simulated token connection, encrypted credentials, cross-workspace access/duplicate rejection, incorrect key handling, polling, deduplication, reply delivery tracking and browser masked-input/eye toggle passed. Full suite: 20 passed with two existing dependency warnings.
 
 - Persian-only RTL UI and common technical labels (including Import): full Windows/Edge suite passed 19 tests with two existing dependency warnings. The browser test covers the legacy English preference, removed language switch, product Import, knowledge upload, chat, dark theme and mobile width.

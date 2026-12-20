@@ -81,4 +81,4 @@ flowchart TD
 
 - Native Windows: `Start-Smart-CRM.cmd` → `Start-Smart-CRM.ps1` → existing PostgreSQL `.local/launch-pg` (55433), API (18080), worker. Launcher applies pending migrations and generates the separate Telegram encryption key in `.local/launch.env` (private).
 - Docker source: `Dockerfile` + `compose.yaml` → db → migrate → app + worker. Release: `Start-Team.ps1` or `compose.release.yaml` → prebuilt GHCR image + PostgreSQL, no build; launcher preserves `.env` and generates missing local secrets.
-- `.github/workflows/ci.yml` → isolated tests; `publish-image.yml` → build + smoke test + GHCR. See `PROJECT_GUIDE.md` for release status and test routing.
+- `.github/workflows/ci.yml` (Ubuntu 24.04) → isolated tests; `publish-image.yml` → build + encrypted-token configuration smoke test + GHCR. See `PROJECT_GUIDE.md` for release status and test routing.

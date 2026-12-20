@@ -22,7 +22,7 @@ concurrency:
 
 jobs:
   publish:
-    runs-on: ubuntu-latest
+    runs-on: ubuntu-24.04
     env:
       CRM_IMAGE: ghcr.io/sohrab108/smart-crm-team:team
     steps:
@@ -35,14 +35,17 @@ jobs:
             *) echo "Unexpected anonymous registry response: $status"; exit 1 ;;
           esac
       - run: |
-          docker build --label "org.opencontainers.image.source=https://github.com/${{ github.repository }}" --tag "$CRM_IMAGE" .
+          docker build --label "org.opencontainers.image.source=https://github.com/${{ github.repository }}" --label "org.opencontainers.image.revision=${{ github.sha }}" --tag "$CRM_IMAGE" .
       - name: Smoke test the no-build distribution
         env:
           CRM_OWNER_PASSWORD: ephemeral-ci-owner
           CRM_APP_PASSWORD: ephemeral-ci-app
         run: |
+          export TELEGRAM_TOKEN_KEY=$(openssl rand -hex 32)
           docker compose -f compose.release.yaml up --no-build --wait --wait-timeout 120
           curl --fail --silent --show-error http://127.0.0.1:8000/health
+          docker compose -f compose.release.yaml exec -T app python -c 'from crm.config import Settings; assert len(Settings.from_env().telegram_token_key) == 64'
+          curl --fail --silent --show-error http://127.0.0.1:8000/assets/integrations.js | grep -q 'Telegram bot token'
       - name: Upload to GHCR
         env:
           GHCR_TOKEN: ${{ secrets.GITHUB_TOKEN }}
