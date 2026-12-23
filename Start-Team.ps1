@@ -2,6 +2,26 @@ param([switch]$NoBrowser)
 $ErrorActionPreference = 'Stop'
 Set-Location -LiteralPath $PSScriptRoot
 
+if (-not (Get-Command docker -ErrorAction SilentlyContinue)) {
+    throw 'Install Docker Desktop first.'
+}
+function Test-DockerReady {
+    docker info --format '{{.ServerVersion}}' 2>$null | Out-Null
+    return $LASTEXITCODE -eq 0
+}
+if (-not (Test-DockerReady)) {
+    $desktop = Join-Path $env:ProgramFiles 'Docker\Docker\Docker Desktop.exe'
+    if (-not (Test-Path -LiteralPath $desktop)) { throw 'Start Docker Desktop first.' }
+    Write-Host 'Starting Docker Desktop...'
+    Start-Process -FilePath $desktop -WindowStyle Hidden
+    $ready = $false
+    for ($i = 0; $i -lt 90; $i++) {
+        if (Test-DockerReady) { $ready = $true; break }
+        Start-Sleep -Seconds 2
+    }
+    if (-not $ready) { throw 'Docker Desktop did not become ready. Check its status and try again.' }
+}
+
 function New-Secret {
     $bytes = New-Object byte[] 32
     $rng = [System.Security.Cryptography.RandomNumberGenerator]::Create()
@@ -32,7 +52,20 @@ foreach ($key in @('CRM_OWNER_PASSWORD','CRM_APP_PASSWORD','TELEGRAM_TOKEN_KEY')
 if ($changed) { [IO.File]::WriteAllLines($envFile, [string[]]$lines, [Text.UTF8Encoding]::new($false)) }
 
 docker compose -f compose.release.yaml pull
-if ($LASTEXITCODE -ne 0) { throw 'Image pull failed. Sign in to GHCR with a GitHub token that has package read access.' }
+if ($LASTEXITCODE -ne 0) {
+    $imageLine = $lines | Where-Object { $_ -match '^CRM_IMAGE=' } | Select-Object -First 1
+    $image = if ($env:CRM_IMAGE) { $env:CRM_IMAGE } elseif ($imageLine) { $imageLine.Split('=',2)[1] } else { 'ghcr.io/sohrab108/smart-crm-team:team' }
+    docker image inspect $image 2>$null | Out-Null
+    if ($LASTEXITCODE -ne 0) {
+        Write-Host 'The private team image requires GHCR sign-in. Enter your GitHub username and a personal access token with read:packages.'
+        docker login ghcr.io
+        if ($LASTEXITCODE -ne 0) { throw 'GHCR sign-in failed.' }
+        docker compose -f compose.release.yaml pull
+        if ($LASTEXITCODE -ne 0) { throw 'Image pull failed. Check package Read permission and internet connectivity.' }
+    } else {
+        Write-Warning 'Could not download an update. Starting the previously downloaded image.'
+    }
+}
 docker compose -f compose.release.yaml up --no-build -d --wait --wait-timeout 180
 if ($LASTEXITCODE -ne 0) { throw 'Smart CRM did not start. Check docker compose -f compose.release.yaml logs.' }
 $portLine = $lines | Where-Object { $_ -match '^CRM_HTTP_PORT=' } | Select-Object -First 1
