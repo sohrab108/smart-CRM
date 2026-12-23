@@ -8,7 +8,7 @@ their own GitHub personal access token (classic) with `read:packages`.
 docker login ghcr.io -u YOUR_GITHUB_USERNAME
 ```
 
-Paste the token at the password prompt. Double-click `Start-Team.cmd` in the repository root (or invoke the PowerShell launcher below). It starts Docker Desktop if needed. It preserves an existing `.env` and database volume, generates missing local secrets including the Telegram encryption key, pulls the newest team image, prompts for GHCR sign-in on first download if needed, and starts the services without building. If downloading an update fails, an already downloaded image can still be started.
+Paste the token at the password prompt. Double-click `Start-Team.cmd` in the repository root (or invoke the PowerShell launcher below). It starts Docker Desktop if needed. It preserves an existing `.env` and database volume, generates missing local secrets including the Telegram encryption key, pulls the newest team image, prompts for GHCR sign-in on first download if needed, and starts the services without building. If downloading an update fails, an already downloaded image can still be started. A complete source checkout can also build a separate local image automatically when GHCR access is unavailable, while preserving the same release database volume.
 
 ```powershell
 powershell -ExecutionPolicy Bypass -File .\Start-Team.ps1

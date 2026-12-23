@@ -6,6 +6,8 @@ if (-not (Get-Command docker -ErrorAction SilentlyContinue)) {
     throw 'Install Docker Desktop first.'
 }
 function Test-DockerReady {
+    # Windows PowerShell 5 treats native stderr as an error record even when redirected.
+    $ErrorActionPreference = 'Continue'
     docker info --format '{{.ServerVersion}}' 2>$null | Out-Null
     return $LASTEXITCODE -eq 0
 }
@@ -51,19 +53,46 @@ foreach ($key in @('CRM_OWNER_PASSWORD','CRM_APP_PASSWORD','TELEGRAM_TOKEN_KEY')
 }
 if ($changed) { [IO.File]::WriteAllLines($envFile, [string[]]$lines, [Text.UTF8Encoding]::new($false)) }
 
-docker compose -f compose.release.yaml pull
-if ($LASTEXITCODE -ne 0) {
-    $imageLine = $lines | Where-Object { $_ -match '^CRM_IMAGE=' } | Select-Object -First 1
-    $image = if ($env:CRM_IMAGE) { $env:CRM_IMAGE } elseif ($imageLine) { $imageLine.Split('=',2)[1] } else { 'ghcr.io/sohrab108/smart-crm-team:team' }
-    docker image inspect $image 2>$null | Out-Null
-    if ($LASTEXITCODE -ne 0) {
+$imageLine = $lines | Where-Object { $_ -match '^CRM_IMAGE=' } | Select-Object -First 1
+$image = if ($env:CRM_IMAGE) { $env:CRM_IMAGE } elseif ($imageLine) { $imageLine.Split('=',2)[1] } else { 'ghcr.io/sohrab108/smart-crm-team:team' }
+$localImage = 'smart-crm-local:team'
+$revision = 'source'
+if ((Test-Path -LiteralPath '.git') -and (Get-Command git -ErrorAction SilentlyContinue)) {
+    $resolved = git rev-parse HEAD
+    if ($LASTEXITCODE -eq 0 -and $resolved) { $revision = $resolved }
+}
+$localCached = docker image ls --quiet --filter "reference=$localImage" --filter "label=org.opencontainers.image.revision=$revision"
+if ($LASTEXITCODE -ne 0) { throw 'Could not check the local source image.' }
+$cached = docker image ls --quiet --filter "reference=$image"
+if ($LASTEXITCODE -ne 0) { throw 'Could not check the local Docker image cache.' }
+$useLocal = $image -eq 'ghcr.io/sohrab108/smart-crm-team:team' -and -not $cached -and $localCached
+if ($useLocal) {
+    Write-Host 'Starting the cached local Smart CRM image.'
+    $env:CRM_IMAGE = $localImage
+} else {
+    docker compose -f compose.release.yaml pull
+}
+if (-not $useLocal -and $LASTEXITCODE -ne 0) {
+    $cached = docker image ls --quiet --filter "reference=$image"
+    if ($LASTEXITCODE -ne 0) { throw 'Could not check the local Docker image cache.' }
+    if ($cached) {
+        Write-Warning 'Could not download an update. Starting the previously downloaded image.'
+    } elseif ($image -eq 'ghcr.io/sohrab108/smart-crm-team:team' -and (Test-Path -LiteralPath 'Dockerfile')) {
+        # A complete source checkout can run the exact same application without GHCR credentials.
+        if (-not $localCached) {
+            Write-Host 'Private image unavailable. Building Smart CRM from this checkout...'
+            docker build --label "org.opencontainers.image.revision=$revision" --tag $localImage .
+            if ($LASTEXITCODE -ne 0) { throw 'Local image build failed. Check Docker output and internet access.' }
+        } else {
+            Write-Host 'Private image unavailable. Starting the cached local build.'
+        }
+        $env:CRM_IMAGE = $localImage
+    } else {
         Write-Host 'The private team image requires GHCR sign-in. Enter your GitHub username and a personal access token with read:packages.'
         docker login ghcr.io
         if ($LASTEXITCODE -ne 0) { throw 'GHCR sign-in failed.' }
         docker compose -f compose.release.yaml pull
         if ($LASTEXITCODE -ne 0) { throw 'Image pull failed. Check package Read permission and internet connectivity.' }
-    } else {
-        Write-Warning 'Could not download an update. Starting the previously downloaded image.'
     }
 }
 docker compose -f compose.release.yaml up --no-build -d --wait --wait-timeout 180

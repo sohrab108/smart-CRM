@@ -2,6 +2,8 @@
 
 ## Passed
 
+- Windows PowerShell 5 Docker launcher: when GHCR denied unauthenticated access, the source fallback built `smart-crm-local:team`, created the release database volume, applied migrations and started healthy API, database and worker containers on port 8000.
+
 - Release `3caef4e`: both hosted verification runs (50621799558, 50621804310) passed. GHCR release run 50621799633 built and smoke-tested the image, checked Telegram key configuration and the token UI asset, and pushed `team` with digest `sha256:ba988806bceedd3820077e8d2a0c0d69cdf3de970a459f077cafa5b7472cd6d6`. Anonymous registry access returned HTTP 401; local Docker pull without package authorization was denied.
 
 - Release commit `336ebe9`: all 20 local tests passed, team launcher secret generation/preservation and release Compose parsing passed; GitHub Actions image build, no-build smoke test and private GHCR push succeeded. Initial hosted CI stopped before tests because the runner moved to unsupported Ubuntu 26.04; pinning it to 24.04 restores the supported Playwright environment.
