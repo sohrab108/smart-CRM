@@ -180,7 +180,8 @@ def agent_message(data: Reply, request: Request, workspace: UUID, conversation_i
     with tenant(request, workspace, ALL) as (conn, actor):
         current = conversation(conn, conversation_id, lock=True)
         if current["channel"] == "telegram" and not data.internal:
-            bot = settings(request).telegram.get(workspace)
+            from .telegram import bot_for
+            bot = bot_for(settings(request),workspace,conn)
             if not bot or bot.id != current["telegram_bot_id"] or not conn.execute(
                 "SELECT 1 FROM telegram_status WHERE state='connected' AND bot_id=%s",(bot.id,),
             ).fetchone():

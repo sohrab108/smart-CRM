@@ -27,6 +27,7 @@ if (!(Test-Path -LiteralPath $envFile)) {
         "MIGRATION_DATABASE_URL=postgresql://crm_owner:$ownerSecret@127.0.0.1:$Port/smart_crm",
         "DATABASE_URL=postgresql://crm_app:$appSecret@127.0.0.1:$Port/smart_crm",
         "CRM_APP_PASSWORD=$appSecret",
+        "TELEGRAM_TOKEN_KEY=$(New-Secret)",
         'APP_ORIGIN=http://127.0.0.1:8000',
         'APP_INSECURE_LOCAL=1'
     ))
@@ -34,6 +35,10 @@ if (!(Test-Path -LiteralPath $envFile)) {
 foreach ($line in Get-Content -LiteralPath $envFile) {
     $key,$value = $line -split '=',2
     [Environment]::SetEnvironmentVariable($key,$value,'Process')
+}
+if (-not $env:TELEGRAM_TOKEN_KEY) {
+    $env:TELEGRAM_TOKEN_KEY = New-Secret
+    Add-Content -LiteralPath $envFile -Value "`nTELEGRAM_TOKEN_KEY=$env:TELEGRAM_TOKEN_KEY" -Encoding ascii
 }
 $Port = ([uri]$env:POSTGRES_ADMIN_URL).Port
 if (!(Test-Path -LiteralPath (Join-Path $pgData 'PG_VERSION'))) {

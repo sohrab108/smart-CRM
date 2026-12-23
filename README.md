@@ -2,7 +2,7 @@
 
 Smart CRM is a multi-tenant workspace for online stores. Its implemented workflows cover onboarding, workspace membership, website chat, customer history, products, leads, tasks, tickets, manually recorded orders, knowledge uploads, AI drafts for human review, and follow-up automations.
 
-For Windows setup, Docker Compose, environment settings, and backup procedures, see [Deployment](docs/DEPLOYMENT.md). Check [Feature matrix](docs/FEATURE_MATRIX.md) for scope and [Test report](docs/TEST_REPORT.md) for observed results.
+For the prebuilt team Docker image, see [Team installation and update](docs/DOCKER-TEAM.md) and double-click `Start-Team.cmd` (the first download needs GHCR Read access). For Windows setup, Docker Compose, environment settings, and backup procedures, see [Deployment](docs/DEPLOYMENT.md). Check [Feature matrix](docs/FEATURE_MATRIX.md) for scope and [Test report](docs/TEST_REPORT.md) for observed results.
 
 ## Repository commands
 

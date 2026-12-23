@@ -56,6 +56,8 @@ class Settings:
     mail: Mail | None = None
     require_email_verification: bool = False
     telegram: dict[UUID,TelegramBot] = field(default_factory=dict,repr=False)
+    ai_provider: str = "openai"
+    telegram_token_key: str = field(default="",repr=False)
 
     @classmethod
     def from_env(cls):
@@ -81,9 +83,17 @@ class Settings:
         required = os.getenv("REQUIRE_EMAIL_VERIFICATION", "1" if secure else "0") == "1"
         if required and mail is None:
             raise RuntimeError("Email verification requires SMTP and an account signing secret")
+        provider = os.getenv("AI_PROVIDER", "openai").strip().lower()
+        if provider not in ("openai", "gemini"):
+            raise RuntimeError("AI_PROVIDER must be openai or gemini")
+        prefix = "GEMINI" if provider == "gemini" else "OPENAI"
+        telegram_key = os.getenv("TELEGRAM_TOKEN_KEY", "")
+        if telegram_key and not re.fullmatch(r"[0-9a-fA-F]{64}", telegram_key):
+            raise RuntimeError("TELEGRAM_TOKEN_KEY must be a 64-character hexadecimal secret")
         return cls(
             database_url=os.environ["DATABASE_URL"],origin=origin,secure_cookies=secure,
-            max_upload=max_upload,ai_api_key=os.environ.get("OPENAI_API_KEY",""),
-                        ai_model=os.environ.get("OPENAI_MODEL",""),mail=mail,require_email_verification=required,
+            max_upload=max_upload,ai_api_key=os.environ.get(prefix+"_API_KEY",""),
+                        ai_model=os.environ.get(prefix+"_MODEL",""),mail=mail,require_email_verification=required,
             telegram=telegram_bots(os.getenv("TELEGRAM_BOTS_JSON","{}") or "{}"),
+            ai_provider=provider, telegram_token_key=telegram_key,
         )

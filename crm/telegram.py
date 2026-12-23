@@ -1,10 +1,16 @@
 import hmac
 import logging
+import os
+import re
+import secrets
 from uuid import NAMESPACE_URL, UUID, uuid4, uuid5
 
 import httpx
 from fastapi import APIRouter, HTTPException, Request
-from pydantic import BaseModel
+from pydantic import BaseModel, SecretStr
+from psycopg import errors
+
+from .config import TelegramBot
 
 from .auth import ADMINS, digest, settings, tenant
 from .db import audit, scope, transaction
@@ -44,7 +50,8 @@ def telegram_api(bot, method, payload=None):
         # Telegram uses the bot token in the request URL. Suppress HTTP client URL logs.
         response = httpx.post(
             f"https://api.telegram.org/bot{bot.token}/{method}", json=payload or {},
-            timeout=httpx.Timeout(12,connect=5), trust_env=False,
+            timeout=httpx.Timeout(25,connect=15), trust_env=False,
+            proxy=os.getenv("TELEGRAM_HTTPS_PROXY") or None,
         )
         data = response.json()
     except (httpx.HTTPError,ValueError):
@@ -64,18 +71,78 @@ def provider(request):
     return getattr(request.app.state,"telegram_provider",telegram_api)
 
 
-def bot_for(config, workspace):
-    return config.telegram.get(workspace)
+class ConnectionInput(BaseModel):
+    token: SecretStr | None = None
+
+
+def bot_for(config, workspace, conn):
+    row = conn.execute("SELECT bot_id,token_ciphertext,secret_ciphertext FROM telegram_credentials").fetchone()
+    if row is None:
+        return config.telegram.get(workspace)
+    if not config.telegram_token_key:
+        return None
+    # A bad/missing restore key must not terminate the worker or fall back to another bot.
+    try:
+        with conn.transaction():
+            decrypted = conn.execute(
+                "SELECT pgp_sym_decrypt(%s,%s) AS token,pgp_sym_decrypt(%s,%s) AS secret",
+                (row["token_ciphertext"],config.telegram_token_key,row["secret_ciphertext"],config.telegram_token_key),
+            ).fetchone()
+    except errors.ExternalRoutineInvocationException:
+        return None
+    return TelegramBot(row["bot_id"],decrypted["token"],decrypted["secret"])
+
+
+def configured_bot(config, workspace):
+    with transaction(config.database_url) as conn:
+        scope(conn,workspace)
+        return bot_for(config,workspace,conn)
+
+
+def store_bot(conn, config, workspace, bot, username):
+    try:
+        with conn.transaction():
+            conn.execute(
+                """INSERT INTO telegram_credentials(tenant_id,bot_id,token_ciphertext,secret_ciphertext,username)
+                   VALUES (%s,%s,pgp_sym_encrypt(%s,%s,'cipher-algo=aes256'),
+                   pgp_sym_encrypt(%s,%s,'cipher-algo=aes256'),%s)
+                   ON CONFLICT (tenant_id) DO UPDATE SET bot_id=excluded.bot_id,
+                   token_ciphertext=excluded.token_ciphertext,secret_ciphertext=excluded.secret_ciphertext,
+                   username=excluded.username,updated_at=now()""",
+                (workspace,bot.id,bot.token,config.telegram_token_key,bot.secret,config.telegram_token_key,username),
+            )
+    except errors.UniqueViolation:
+        raise HTTPException(409,"This Telegram bot is already connected to another workspace") from None
+
+
+def new_bot(config, workspace, token, previous):
+    if not config.telegram_token_key:
+        raise HTTPException(503,"Telegram token storage is not configured")
+    token = token.strip()
+    if not re.fullmatch(r"[0-9]{1,16}:[A-Za-z0-9_-]{20,100}",token):
+        raise HTTPException(422,"Enter a valid Telegram bot token")
+    bot_id = int(token.split(":",1)[0])
+    if not bot_id:
+        raise HTTPException(422,"Enter a valid Telegram bot token")
+    if any(key != workspace and other.id == bot_id for key,other in config.telegram.items()):
+        raise HTTPException(409,"This Telegram bot is already connected to another workspace")
+    secret = previous.secret if previous and previous.id == bot_id else secrets.token_urlsafe(32)
+    return TelegramBot(bot_id,token,secret)
 
 
 @router.get(MUTATION)
 def status(request: Request, workspace: UUID):
     with tenant(request,workspace,ADMINS) as (conn,_):
-        bot = bot_for(settings(request),workspace)
+        config = settings(request)
+        saved = conn.execute("SELECT bot_id,username FROM telegram_credentials").fetchone()
+        bot = bot_for(config,workspace,conn)
         row = conn.execute("SELECT state,bot_id,checked_at FROM telegram_status").fetchone()
         if not bot:
-            return {"state":"unconfigured","ready":False}
-        return {**(row or {"state":"disconnected"}),"ready":settings(request).origin.startswith("https://")}
+            return {"state":"error" if saved else "unconfigured","ready":False,
+                    "can_configure":bool(config.telegram_token_key),"username":saved["username"] if saved else ""}
+        return {**(row if row and row["bot_id"] == bot.id else {"state":"disconnected"}),
+                "ready":True,"can_configure":bool(config.telegram_token_key),
+                "username":saved["username"] if saved else ""}
 
 
 def set_status(conn,workspace,bot_id,state):
@@ -86,16 +153,27 @@ def set_status(conn,workspace,bot_id,state):
     )
 
 
-def synchronize(request, workspace, connect):
+def synchronize(request, workspace, connect, token=None):
     config = settings(request)
     bad = False
     with tenant(request,workspace,ADMINS) as (conn,actor):
-        bot = bot_for(config,workspace)
-        if not bot or (connect and not config.origin.startswith("https://")):
-            raise HTTPException(409,"Configure a Telegram bot and HTTPS origin before connecting")
-        # Serialize administrative changes to the same bot. Always use a dedicated bot.
+        polling = not config.origin.startswith("https://")
+        # Serialize token changes and connect/disconnect inside this workspace.
         conn.execute("SELECT pg_advisory_xact_lock(hashtextextended(%s,5809))",(str(workspace),))
         conn.execute("SET LOCAL idle_in_transaction_session_timeout='90s'")
+        previous = bot_for(config,workspace,conn)
+        bot = new_bot(config,workspace,token,previous) if token is not None else previous
+        current_status = conn.execute("SELECT state,bot_id FROM telegram_status").fetchone()
+        if not connect and polling and (bot or current_status):
+            bot_id = bot.id if bot else current_status["bot_id"]
+            set_status(conn,workspace,bot_id,"disconnected")
+            audit(conn,actor,"telegram.disconnected",workspace)
+            return {"state":"disconnected"}
+        if not bot:
+            raise HTTPException(409,"Configure a Telegram bot before connecting")
+        if token is not None and current_status and current_status["bot_id"] != bot.id and current_status["state"] != "disconnected":
+            raise HTTPException(409,"Disconnect the current Telegram bot before connecting another bot")
+        stored = False
         client = provider(request)
         url = config.origin+WEBHOOK+str(workspace)
         try:
@@ -106,10 +184,18 @@ def synchronize(request, workspace, connect):
                 current = client(bot,"getWebhookInfo")
                 if current.get("url") not in ("",url):
                     raise HTTPException(409,"This bot already uses a different webhook. Use a dedicated bot.")
-                if client(bot,"setWebhook",{"url":url,"secret_token":bot.secret,
+                if polling and current.get("url"):
+                    raise HTTPException(409,"Disconnect the existing Telegram webhook before polling")
+                if token is not None:
+                    username = profile.get("username", "")
+                    if not isinstance(username,str) or not re.fullmatch(r"[A-Za-z0-9_]{0,64}",username):
+                        raise ProviderError()
+                    store_bot(conn,config,workspace,bot,username)
+                    stored = True
+                if not polling and client(bot,"setWebhook",{"url":url,"secret_token":bot.secret,
                                             "allowed_updates":["message"],"max_connections":8}) is not True:
                     raise ProviderError()
-                if client(bot,"getWebhookInfo").get("url") != url:
+                if not polling and client(bot,"getWebhookInfo").get("url") != url:
                     raise ProviderError()
             else:
                 current = client(bot,"getWebhookInfo")
@@ -120,6 +206,8 @@ def synchronize(request, workspace, connect):
                 if client(bot,"getWebhookInfo").get("url"):
                     raise ProviderError()
         except (ProviderError,AttributeError,TypeError):
+            if token is not None and not stored:
+                raise HTTPException(502,"Telegram could not verify the bot token") from None
             bad = True
         state = "error" if bad else ("connected" if connect else "disconnected")
         set_status(conn,workspace,bot.id,state)
@@ -130,8 +218,9 @@ def synchronize(request, workspace, connect):
 
 
 @router.post(MUTATION+"/connect")
-def connect(request: Request, workspace: UUID):
-    return synchronize(request,workspace,True)
+def connect(request: Request, workspace: UUID, data: ConnectionInput | None = None):
+    token = data.token.get_secret_value() if data and data.token is not None else None
+    return synchronize(request,workspace,True,token)
 
 
 @router.post(MUTATION+"/disconnect")
@@ -141,12 +230,16 @@ def disconnect(request: Request, workspace: UUID):
 
 @router.post(WEBHOOK+"{workspace}",include_in_schema=False)
 def telegram_update(data: Update, request: Request, workspace: UUID):
-    from .inbox import Message, add_message, conversation
     config = settings(request)
-    bot = bot_for(config,workspace)
+    bot = configured_bot(config,workspace)
     supplied = request.headers.get("X-Telegram-Bot-Api-Secret-Token","").encode("utf-8")
     if not bot or not hmac.compare_digest(supplied,bot.secret.encode("ascii")):
         raise HTTPException(403,"Webhook authentication failed")
+    return ingest_update(config,workspace,bot,data)
+
+
+def ingest_update(config, workspace, bot, data):
+    from .inbox import Message, add_message, conversation
     message = data.message
     if (not message or not message.text or message.chat.type!="private" or message.message_thread_id
             or not 0 < message.chat.id < 2**63 or not 0 < message.message_id < 2**63):
@@ -181,10 +274,42 @@ def telegram_update(data: Update, request: Request, workspace: UUID):
     return {"handled":True}
 
 
-def send_one(config, workspace, client=telegram_api):
-    bot = bot_for(config,workspace)
+def poll_updates(config, workspace, offset, client=telegram_api, bot=None):
+    """Fetch only for a connected local workspace; acknowledge after durable ingestion."""
+    if config.origin.startswith("https://"):
+        return offset
     with transaction(config.database_url) as conn:
         scope(conn,workspace)
+        bot = bot or bot_for(config,workspace,conn)
+        if not bot:
+            return offset
+        if not conn.execute(
+            "SELECT 1 FROM telegram_status CROSS JOIN stores WHERE state='connected' AND bot_id=%s AND NOT suspended",
+            (bot.id,),
+        ).fetchone():
+            return offset
+    try:
+        updates = client(bot,"getUpdates",{"offset":offset,"timeout":0,"limit":100,"allowed_updates":["message"]})
+    except ProviderError:
+        return offset
+    for update in updates:
+        update_id = update.get("update_id")
+        if type(update_id) is not int:
+            continue
+        try:
+            ingest_update(config,workspace,bot,Update.model_validate(update))
+        except HTTPException as error:
+            if error.status_code == 503:
+                break
+            raise
+        offset = update_id + 1
+    return offset
+
+
+def send_one(config, workspace, client=telegram_api):
+    with transaction(config.database_url) as conn:
+        scope(conn,workspace)
+        bot = bot_for(config,workspace,conn)
         # Telegram offers no idempotency key. A crashed attempt is ambiguous and is never auto-resubmitted.
         expired = conn.execute(
             """UPDATE messages SET delivery_state='unknown',send_after=NULL
